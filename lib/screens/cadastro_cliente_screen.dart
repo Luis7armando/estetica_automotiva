@@ -235,35 +235,95 @@ class _CadastroClienteScreenState extends State<CadastroClienteScreen> {
     });
 
     try {
-      final uri = Uri.parse('https://viacep.com.br/ws/$cepLimpo/json/');
-      final resposta = await http.get(uri).timeout(const Duration(seconds: 8));
-      if (!mounted) return;
+      String logradouro = '';
+      String bairro = '';
+      String localidade = '';
+      String uf = '';
 
-      if (resposta.statusCode == 200) {
-        final dados = jsonDecode(resposta.body) as Map<String, dynamic>;
-        if (dados['erro'] == true) {
+      // 1. Tenta ViaCEP
+      try {
+        final uriViaCep = Uri.parse('https://viacep.com.br/ws/$cepLimpo/json/');
+        final respViaCep = await http
+            .get(uriViaCep, headers: {'Accept': 'application/json'})
+            .timeout(const Duration(seconds: 8));
+
+        if (respViaCep.statusCode == 200) {
+          final decoded = jsonDecode(respViaCep.body);
+          if (decoded is Map<String, dynamic>) {
+            final erroViaCep = decoded['erro'];
+            if (erroViaCep == true ||
+                erroViaCep.toString().toLowerCase() == 'true') {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('CEP não encontrado.')),
+              );
+              return;
+            }
+
+            logradouro = ((decoded['logradouro'] as String?) ?? '').trim();
+            bairro = ((decoded['bairro'] as String?) ?? '').trim();
+            localidade = ((decoded['localidade'] as String?) ?? '').trim();
+            uf = ((decoded['uf'] as String?) ?? '').trim();
+
+            if (!mounted) return;
+            setState(() {
+              if (logradouro.isNotEmpty) {
+                _logradouroController.text = logradouro;
+              }
+              if (bairro.isNotEmpty) _bairroController.text = bairro;
+              if (localidade.isNotEmpty) _cidadeController.text = localidade;
+              if (uf.isNotEmpty) _ufController.text = uf.toUpperCase();
+            });
+            return;
+          }
+        }
+      } catch (_) {
+        // Segue para o fallback na BrasilAPI
+      }
+
+      // 2. Fallback: BrasilAPI
+      try {
+        final uriBrasilApi =
+            Uri.parse('https://brasilapi.com.br/api/cep/v1/$cepLimpo');
+        final respBrasilApi = await http
+            .get(uriBrasilApi, headers: {'Accept': 'application/json'})
+            .timeout(const Duration(seconds: 8));
+
+        if (!mounted) return;
+
+        if (respBrasilApi.statusCode == 200) {
+          final decoded = jsonDecode(respBrasilApi.body);
+          if (decoded is Map<String, dynamic>) {
+            logradouro = ((decoded['street'] as String?) ?? '').trim();
+            bairro = ((decoded['neighborhood'] as String?) ?? '').trim();
+            localidade = ((decoded['city'] as String?) ?? '').trim();
+            uf = ((decoded['state'] as String?) ?? '').trim();
+
+            setState(() {
+              if (logradouro.isNotEmpty) {
+                _logradouroController.text = logradouro;
+              }
+              if (bairro.isNotEmpty) _bairroController.text = bairro;
+              if (localidade.isNotEmpty) _cidadeController.text = localidade;
+              if (uf.isNotEmpty) _ufController.text = uf.toUpperCase();
+            });
+            return;
+          }
+        } else if (respBrasilApi.statusCode == 404) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('CEP não encontrado.')),
           );
           return;
         }
-
-        setState(() {
-          final logradouro = (dados['logradouro'] as String?) ?? '';
-          final bairro = (dados['bairro'] as String?) ?? '';
-          final localidade = (dados['localidade'] as String?) ?? '';
-          final uf = (dados['uf'] as String?) ?? '';
-
-          if (logradouro.isNotEmpty) _logradouroController.text = logradouro;
-          if (bairro.isNotEmpty) _bairroController.text = bairro;
-          if (localidade.isNotEmpty) _cidadeController.text = localidade;
-          if (uf.isNotEmpty) _ufController.text = uf.toUpperCase();
-        });
+      } catch (_) {
+        // Cai na mensagem de falha de consulta abaixo
       }
-    } catch (_) {
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Não foi possível consultar o CEP.')),
+        const SnackBar(
+          content: Text('Não foi possível consultar o CEP no momento.'),
+        ),
       );
     } finally {
       if (mounted) {

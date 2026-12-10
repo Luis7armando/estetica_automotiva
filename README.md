@@ -26,3 +26,11 @@ lib/
     ├── home_screen.dart
     ├── ordem_servico_screen.dart
     └── configuracoes_estetica_screen.dart
+
+
+## Como executar o projeto
+
+```bash
+flutter pub get
+flutter analyze
+flutter run

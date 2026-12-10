@@ -480,7 +480,33 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
     });
   }
 
+  List<int> _idsCorrespondentesAoResumo(String itensResumo) {
+    final ids = <int>[];
+    if (itensResumo.trim().isEmpty) return ids;
+    final usados = <int>{};
+
+    for (final parte in itensResumo.split(',')) {
+      final semValor = parte
+          .replaceAll(RegExp(r'\(R\$\s*[\d.,]+\)'), '')
+          .trim()
+          .toLowerCase();
+      if (semValor.isEmpty) continue;
+
+      for (final item in _servicosProdutos) {
+        final id = item.id;
+        if (id == null || usados.contains(id)) continue;
+        if (item.nome.trim().toLowerCase() == semValor) {
+          ids.add(id);
+          usados.add(id);
+          break;
+        }
+      }
+    }
+    return ids;
+  }
+
   void _prepararEdicao(OrdemServico os) {
+    final idsRecuperados = _idsCorrespondentesAoResumo(os.itensResumo);
     setState(() {
       _osEmEdicaoId = os.id;
       _dataCriacaoAtual = os.dataCriacao;
@@ -505,7 +531,9 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
           os.tipoDesconto == 'PERCENTUAL' ? 'PERCENTUAL' : 'DINHEIRO';
       _recebidoNoFinanceiro = os.recebidoNoFinanceiro;
       _itemSeletorId = null;
-      _itensSelecionadosIds.clear();
+      _itensSelecionadosIds
+        ..clear()
+        ..addAll(idsRecuperados);
       _fotosAntes = List<String>.from(os.fotosAntes);
       _fotosDepois = List<String>.from(os.fotosDepois);
     });
@@ -866,14 +894,14 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
   }
 
   String _resumoServicosSelecionados() {
-    final nomes = <String>[];
+    final descricoes = <String>[];
     for (final id in _itensSelecionadosIds) {
       final item = _encontrarItemPorId(id);
       if (item != null) {
-        nomes.add(item.nome);
+        descricoes.add('${item.nome} (${_formatarMoeda(item.valor)})');
       }
     }
-    return nomes.join(', ');
+    return descricoes.join(', ');
   }
 
   Future<void> _salvarOrdem() async {
@@ -954,7 +982,10 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
         .trim();
   }
 
-  List<Map<String, String>> _extrairLinhasItensPdf(String itensResumo) {
+  List<Map<String, String>> _extrairLinhasItensPdf(
+    String itensResumo,
+    double subtotalFallback,
+  ) {
     final linhas = <Map<String, String>>[];
     if (itensResumo.trim().isEmpty) return linhas;
 
@@ -978,7 +1009,19 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
         final valor = matchValor.group(1)!.trim();
         linhas.add({'descricao': descricao, 'valor': valor});
       } else {
-        linhas.add({'descricao': semDuplicado, 'valor': '-'});
+        ServicoProduto? itemCatalogo;
+        for (final item in _servicosProdutos) {
+          if (item.nome.trim().toLowerCase() == semDuplicado.toLowerCase()) {
+            itemCatalogo = item;
+            break;
+          }
+        }
+        final valorResgatado = itemCatalogo != null
+            ? _formatarMoeda(itemCatalogo.valor)
+            : (partes.length == 1 && subtotalFallback > 0
+                ? _formatarMoeda(subtotalFallback)
+                : '-');
+        linhas.add({'descricao': semDuplicado, 'valor': valorResgatado});
       }
     }
     return linhas;
@@ -1097,7 +1140,6 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
         }
       }
 
-      final itensTabela = _extrairLinhasItensPdf(os.itensResumo);
       final numeroOs = os.id != null ? '#${os.id}' : 'S/N';
 
       final pdfDoc = pw.Document();
@@ -1134,6 +1176,7 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
             ),
           ),
           build: (pw.Context ctx) {
+            final itensTabela = _extrairLinhasItensPdf(os.itensResumo, os.subtotal);
             return [
               pw.Container(
                 padding: const pw.EdgeInsets.all(14),
@@ -1393,7 +1436,7 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
               ),
               pw.SizedBox(height: 6),
               pw.Table(
-                border: pw.TableBorder.all(color: corBorda, width: 0.8),
+                border: pw.TableBorder.all(color: corBorda, width: 0.9),
                 columnWidths: {
                   0: const pw.FixedColumnWidth(36),
                   1: const pw.FlexColumnWidth(1),
@@ -2673,7 +2716,7 @@ class _OrdemServicoScreenState extends State<OrdemServicoScreen> {
                   ),
                 ),
               ),
-    ),
-  );
-}
+      ),
+    );
+  }
 }
